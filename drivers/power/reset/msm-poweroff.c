@@ -214,6 +214,12 @@ static int dload_set(const char *val, const struct kernel_param *kp)
 	return 0;
 }
 #else
+/*
+ * DLOAD mode is compiled out, but msm_restart_prepare() still
+ * references in_panic for the panic restart reason. Keep it so
+ * the file builds with CONFIG_QCOM_DLOAD_MODE=n.
+ */
+static int in_panic;
 static void set_dload_mode(int on)
 {
 	return;
