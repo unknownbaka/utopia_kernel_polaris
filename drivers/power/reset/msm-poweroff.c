@@ -107,17 +107,6 @@ struct reset_attribute {
 module_param_call(download_mode, dload_set, param_get_int,
 			&download_mode, 0644);
 
-static int panic_prep_restart(struct notifier_block *this,
-			      unsigned long event, void *ptr)
-{
-	in_panic = 1;
-	return NOTIFY_DONE;
-}
-
-static struct notifier_block panic_blk = {
-	.notifier_call	= panic_prep_restart,
-};
-
 static int scm_set_dload_mode(int arg1, int arg2)
 {
 	struct scm_desc desc = {
@@ -236,6 +225,24 @@ static bool get_dload_mode(void)
 }
 #endif
 
+/*
+ * Panic tracking is needed in every config: msm_restart_prepare()
+ * uses in_panic to report PON_RESTART_REASON_PANIC and to force a
+ * warm reset on the panic path so DDR (and ramoops) survive.
+ */
+static int in_panic;
+
+static int panic_prep_restart(struct notifier_block *this,
+			      unsigned long event, void *ptr)
+{
+	in_panic = 1;
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block panic_blk = {
+	.notifier_call	= panic_prep_restart,
+};
+
 static void scm_disable_sdi(void)
 {
 	int ret;
@@ -313,8 +320,12 @@ static void msm_restart_prepare(const char *cmd)
 	if (force_warm_reboot)
 		pr_info("Forcing a warm reset of the system\n");
 
-	/* Hard reset the PMIC unless memory contents must be maintained. */
-	if (force_warm_reboot || need_warm_reset)
+	/*
+	 * Use a warm reset for panics in every config so that DDR
+	 * (and with it ramoops/pstore) survives the restart.  Plain
+	 * reboots keep the hard reset for the fastest boot path.
+	 */
+	if (force_warm_reboot || need_warm_reset || in_panic)
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
 	else
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
@@ -597,11 +608,14 @@ static int msm_restart_probe(struct platform_device *pdev)
 	struct device_node *np;
 	int ret = 0;
 
+	/* Register in every config: the panic path needs in_panic to
+	 * request a warm reset (DDR/ramoops preservation). */
+	atomic_notifier_chain_register(&panic_notifier_list, &panic_blk);
+
 #ifdef CONFIG_QCOM_DLOAD_MODE
 	if (scm_is_call_available(SCM_SVC_BOOT, SCM_DLOAD_CMD) > 0)
 		scm_dload_supported = true;
 
-	atomic_notifier_chain_register(&panic_notifier_list, &panic_blk);
 	np = of_find_compatible_node(NULL, NULL, DL_MODE_PROP);
 	if (!np) {
 		pr_err("unable to find DT imem DLOAD mode node\n");
