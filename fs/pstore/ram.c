@@ -793,14 +793,25 @@ static int __init ramoops_memreserve(char *p)
 	size = memparse(p, &p) & PAGE_MASK;
 	ramoops_data.mem_size = size;
 	ramoops_data.mem_address = 0xB0000000;
-	ramoops_data.console_size = size / 2;
-	ramoops_data.pmsg_size = size / 2;
+	/*
+	 * Reserve a fixed slot for kernel dumps, then split the
+	 * remaining space evenly between console and pmsg.  probe()
+	 * rounds non-power-of-two sizes down, so pre-round them here
+	 * to keep the layout predictable.
+	 */
+	ramoops_data.record_size = 0x10000;
+	ramoops_data.ftrace_size = 0;
+	ramoops_data.console_size =
+		rounddown_pow_of_two((size - ramoops_data.record_size) / 2);
+	ramoops_data.pmsg_size = ramoops_data.console_size;
 	ramoops_data.dump_oops = 1;
 
 	pr_info("msm_reserve_ramoops_memory addr=%llx,size=%lx\n",
 		ramoops_data.mem_address, ramoops_data.mem_size);
 	pr_info("msm_reserve_ramoops_memory record_size=%lx,ftrace_size=%lx\n",
 		ramoops_data.record_size, ramoops_data.ftrace_size);
+	pr_info("msm_reserve_ramoops_memory console_size=%lx,pmsg_size=%lx\n",
+		ramoops_data.console_size, ramoops_data.pmsg_size);
 
 	memblock_reserve(ramoops_data.mem_address, ramoops_data.mem_size);
 
